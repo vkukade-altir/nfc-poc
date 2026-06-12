@@ -1,130 +1,147 @@
-/**
- * Sample React Native App
- * https://github.com/facebook/react-native
- *
- * @format
- */
+import React, {useCallback, useState} from 'react';
+import {Platform, Pressable, StatusBar, StyleSheet, Text, View} from 'react-native';
+import {SafeAreaView} from 'react-native-safe-area-context';
 
-import React from 'react';
-import type {PropsWithChildren} from 'react';
+import TopToast, {type ToastTone} from './src/components/TopToast';
 import {
-  ScrollView,
-  StatusBar,
-  StyleSheet,
-  Text,
-  useColorScheme,
-  View,
-} from 'react-native';
+  SCREENSHOT_RESTRICTED_MESSAGE,
+  useDemoScreenCaptureProtection,
+} from './src/capture-protection';
+import SecureStorageScreen from './src/screens/SecureStorageScreen';
+import WalletScreen from './src/screens/WalletScreen';
 
-import {
-  Colors,
-  DebugInstructions,
-  Header,
-  LearnMoreLinks,
-  ReloadInstructions,
-} from 'react-native/Libraries/NewAppScreen';
+type TabKey = 'wallet' | 'secureStorage';
 
-type SectionProps = PropsWithChildren<{
-  title: string;
-}>;
+type StatusMessage = {
+  tone: ToastTone;
+  message: string;
+};
 
-function Section({children, title}: SectionProps): React.JSX.Element {
-  const isDarkMode = useColorScheme() === 'dark';
+function App(): React.JSX.Element {
+  const [activeTab, setActiveTab] = useState<TabKey>('wallet');
+  const [status, setStatus] = useState<StatusMessage | null>(null);
+
+  const showScreenshotRestrictedToast = useCallback(() => {
+    setStatus({
+      tone: 'info',
+      message: SCREENSHOT_RESTRICTED_MESSAGE,
+    });
+  }, []);
+
+  useDemoScreenCaptureProtection({
+    enabled: Platform.OS !== 'android',
+    onCaptureAttempt: showScreenshotRestrictedToast,
+  });
+
+  if (Platform.OS !== 'android') {
+    return (
+      <SafeAreaView style={styles.unsupportedContainer} edges={['top', 'bottom']}>
+        <StatusBar barStyle="dark-content" />
+        <TopToast
+          message={status?.message ?? null}
+          tone={status?.tone ?? 'info'}
+          onDismiss={() => setStatus(null)}
+        />
+        <Text style={styles.unsupportedTitle}>Wallet POC</Text>
+        <Text style={styles.unsupportedMessage}>
+          Android-only demo. Screenshot protection is active on this screen.
+        </Text>
+      </SafeAreaView>
+    );
+  }
+
   return (
-    <View style={styles.sectionContainer}>
-      <Text
-        style={[
-          styles.sectionTitle,
-          {
-            color: isDarkMode ? Colors.white : Colors.black,
-          },
-        ]}>
-        {title}
-      </Text>
-      <Text
-        style={[
-          styles.sectionDescription,
-          {
-            color: isDarkMode ? Colors.light : Colors.dark,
-          },
-        ]}>
-        {children}
-      </Text>
+    <View style={styles.androidContainer}>
+      <StatusBar barStyle="dark-content" />
+      <SafeAreaView style={styles.content} edges={['top']}>
+        {activeTab === 'wallet' ? <WalletScreen /> : <SecureStorageScreen />}
+      </SafeAreaView>
+      <SafeAreaView style={styles.tabBar} edges={['bottom']}>
+        <TabButton
+          label="Wallet"
+          active={activeTab === 'wallet'}
+          onPress={() => setActiveTab('wallet')}
+        />
+        <TabButton
+          label="Secure Storage"
+          active={activeTab === 'secureStorage'}
+          onPress={() => setActiveTab('secureStorage')}
+        />
+      </SafeAreaView>
     </View>
   );
 }
 
-function App(): React.JSX.Element {
-  const isDarkMode = useColorScheme() === 'dark';
+type TabButtonProps = {
+  label: string;
+  active: boolean;
+  onPress: () => void;
+};
 
-  const backgroundStyle = {
-    backgroundColor: isDarkMode ? Colors.darker : Colors.lighter,
-  };
-
-  /*
-   * To keep the template simple and small we're adding padding to prevent view
-   * from rendering under the System UI.
-   * For bigger apps the recommendation is to use `react-native-safe-area-context`:
-   * https://github.com/AppAndFlow/react-native-safe-area-context
-   *
-   * You can read more about it here:
-   * https://github.com/react-native-community/discussions-and-proposals/discussions/827
-   */
-  const safePadding = '5%';
-
+function TabButton({label, active, onPress}: TabButtonProps): React.JSX.Element {
   return (
-    <View style={backgroundStyle}>
-      <StatusBar
-        barStyle={isDarkMode ? 'light-content' : 'dark-content'}
-        backgroundColor={backgroundStyle.backgroundColor}
-      />
-      <ScrollView
-        style={backgroundStyle}>
-        <View style={{paddingRight: safePadding}}>
-          <Header/>
-        </View>
-        <View
-          style={{
-            backgroundColor: isDarkMode ? Colors.black : Colors.white,
-            paddingHorizontal: safePadding,
-            paddingBottom: safePadding,
-          }}>
-          <Section title="Step One">
-            Edit <Text style={styles.highlight}>App.tsx</Text> to change this
-            screen and then come back to see your edits.
-          </Section>
-          <Section title="See Your Changes">
-            <ReloadInstructions />
-          </Section>
-          <Section title="Debug">
-            <DebugInstructions />
-          </Section>
-          <Section title="Learn More">
-            Read the docs to discover what to do next:
-          </Section>
-          <LearnMoreLinks />
-        </View>
-      </ScrollView>
-    </View>
+    <Pressable
+      style={[styles.tabButton, active && styles.tabButtonActive]}
+      onPress={onPress}>
+      <Text style={[styles.tabButtonText, active && styles.tabButtonTextActive]}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  sectionContainer: {
-    marginTop: 32,
-    paddingHorizontal: 24,
+  androidContainer: {
+    flex: 1,
+    backgroundColor: '#F1F5F9',
   },
-  sectionTitle: {
+  content: {
+    flex: 1,
+  },
+  tabBar: {
+    flexDirection: 'row',
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  tabButton: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+  },
+  tabButtonActive: {
+    backgroundColor: '#1D4ED8',
+  },
+  tabButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  tabButtonTextActive: {
+    color: '#FFFFFF',
+  },
+  unsupportedContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+    backgroundColor: '#FFFFFF',
+  },
+  unsupportedTitle: {
     fontSize: 24,
     fontWeight: '600',
+    marginBottom: 8,
+    color: '#111827',
   },
-  sectionDescription: {
-    marginTop: 8,
-    fontSize: 18,
-    fontWeight: '400',
-  },
-  highlight: {
-    fontWeight: '700',
+  unsupportedMessage: {
+    fontSize: 16,
+    color: '#4B5563',
+    textAlign: 'center',
   },
 });
 
