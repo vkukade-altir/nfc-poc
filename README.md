@@ -1,97 +1,171 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# NfcPoc — Android Digital Wallet POC
 
-# Getting Started
+Android-only React Native proof of concept for secure mobile wallet storage. Demonstrates how card display metadata and encrypted payment credentials are stored separately, using hardware-backed encryption on supported devices.
 
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
+**Demo only** — no real payments, no bank or payment-network integration, and no tap-to-pay at physical terminals.
 
-## Step 1: Start Metro
+## Features
 
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
+### Digital Wallet
+- Provision a test card (card number, expiry, CVV, bank, Visa/Mastercard)
+- View card list and default card
+- Card details (bank, last 4 digits, status, encrypted file path)
+- Set default, suspend, resume, and remove cards locally
 
-To start the Metro dev server, run the following command from the root of your React Native project:
+### Secure Storage
+- AES-256-GCM encryption with Android Keystore
+- Device security info (StrongBox / TEE / software fallback)
+- Storage evidence (key alias, file path, encrypted payload preview)
 
-```sh
-# Using npm
-npm start
+### Security & UX
+- **Screenshot protection** on sensitive screens, with a privacy notice on capture attempts
+- **Safe area insets** for status bar and navigation/gesture bar (`react-native-safe-area-context`)
+- **Two-layer storage** — Room DB for display metadata; per-token encrypted files for provisioning payloads
+- PAN and CVV are never stored in Room; only last 4 digits are persisted for UI
 
-# OR using Yarn
-yarn start
+## Out of scope (not implemented)
+
+| Item | Reason |
+|------|--------|
+| **HCE (Host Card Emulation)** | Phone-to-terminal tap-to-pay; blocked on payment-network / issuer / certification dependencies |
+| **TSP / issuer API** | Refresh card, real tokenization, server sync |
+| **iOS wallet** | Android-only POC |
+
+## Architecture
+
+```
+┌─────────────────────────────────────────────────────────┐
+│  React Native UI (WalletScreen, SecureStorageScreen)    │
+└────────────────────────┬────────────────────────────────┘
+                         │ Turbo Modules
+┌────────────────────────▼────────────────────────────────┐
+│  NativeWallet          │  NativeSecureStorage           │
+│  WalletService         │  SecureStorageService          │
+└────────┬───────────────┴──────────────┬─────────────────┘
+         │                              │
+  Layer 1│ Room (CardEntity)            │ Single encrypted file
+  Layer 2│ token_{id}.enc per card      │ secure_payload.enc
+         │                              │
+         └──────────┬───────────────────┘
+                    │ Android Keystore (AES-256-GCM)
+                    │ StrongBox → TEE → hard fail (release)
+                    │ Debug builds: software fallback allowed
 ```
 
-## Step 2: Build and run your app
+### Native packages
 
-With Metro running, open a new terminal window/pane from the root of your React Native project, and use one of the following commands to build and run your Android or iOS app:
+| Package | Purpose |
+|---------|---------|
+| `com.wallet` | Room DB, provisioning files, wallet keystore, `WalletService` |
+| `com.securestorage` | Standalone encrypt/decrypt demo, storage evidence |
+| `com.nfcpoc` | App entry (`MainActivity`, `MainApplication`) |
 
-### Android
+### Turbo Module specs
+
+Codegen specs live in `src/native/specs/`:
+- `NativeWallet.ts`
+- `NativeSecureStorage.ts`
+
+## Tech stack
+
+- React Native **0.79.5** (New Architecture enabled)
+- TypeScript
+- Android: Kotlin, Room 2.6, KSP, Android Keystore
+- `react-native-capture-protection` — screenshot blocking
+- `react-native-safe-area-context` — safe area insets
+
+## Prerequisites
+
+- Node.js >= 18
+- Yarn 1.x
+- [React Native Android environment](https://reactnative.dev/docs/set-up-your-environment) (JDK, Android SDK, emulator or device)
+- Physical Android device recommended for StrongBox / TEE testing
+
+## Getting started
 
 ```sh
-# Using npm
-npm run android
+# Install dependencies
+yarn install
 
-# OR using Yarn
+# Start Metro
+yarn start
+
+# Run on Android (separate terminal)
 yarn android
 ```
 
-### iOS
+## Build release APK
 
-For iOS, remember to install CocoaPods dependencies (this only needs to be run on first clone or after updating native deps).
-
-The first time you create a new project, run the Ruby bundler to install CocoaPods itself:
+For hardware-backed keystore testing (no debug software fallback):
 
 ```sh
-bundle install
+cd android
+./gradlew :app:assembleRelease
 ```
 
-Then, and every time you update your native dependencies, run:
+APK output:
+
+```
+android/app/build/outputs/apk/release/app-release.apk
+```
+
+Debug build (allows software keystore fallback on emulators):
 
 ```sh
-bundle exec pod install
+cd android
+./gradlew :app:assembleDebug
 ```
 
-For more information, please visit [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
+## Verify storage on device (adb)
 
 ```sh
-# Using npm
-npm run ios
+# List app files (encrypted payloads)
+adb shell run-as com.nfcpoc ls -la files/
+adb shell run-as com.nfcpoc ls -la files/provisioning/
 
-# OR using Yarn
-yarn ios
+# Secure storage demo file
+adb shell run-as com.nfcpoc xxd files/secure_payload.enc | head
 ```
 
-If everything is set up correctly, you should see your new app running in the Android Emulator, iOS Simulator, or your connected device.
+## Project structure
 
-This is one way to run your app — you can also build it directly from Android Studio or Xcode.
+```
+src/
+  screens/           WalletScreen, SecureStorageScreen
+  wallet/            TypeScript API wrapper for NativeWallet
+  secure-storage/    TypeScript API wrapper for NativeSecureStorage
+  capture-protection/  Screenshot hook + constants
+  components/        TopToast
+  native/specs/      Turbo Module codegen specs
 
-## Step 3: Modify your app
+android/app/src/main/java/
+  com/wallet/        Wallet native implementation
+  com.securestorage/ Secure storage native implementation
+  com/nfcpoc/        MainActivity, MainApplication
+```
 
-Now that you have successfully run the app, let's make changes!
+## Scripts
 
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
+| Command | Description |
+|---------|-------------|
+| `yarn start` | Start Metro bundler |
+| `yarn android` | Build and run on Android |
+| `yarn test` | Run Jest tests |
+| `yarn lint` | ESLint |
 
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
+## Testing
 
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (macOS).
-- **iOS**: Press <kbd>R</kbd> in iOS Simulator.
+```sh
+yarn test
+```
 
-## Congratulations! :tada:
+## Security notes
 
-You've successfully run and modified your React Native App. :partying_face:
+- **Release builds** require hardware-backed keystore (StrongBox or TEE). Software-only keys fail provisioning.
+- **Debug builds** may use a software keystore fallback when hardware is unavailable (e.g. emulator).
+- Decrypted provisioning data is shown in the Secure Storage demo for learning; in production HCE, decryption stays in native code and credentials are not exposed to JavaScript.
+- Card numbers entered in the provision form are used only to derive last 4 digits and generate a fake local payload — they are not sent to any server.
 
-### Now what?
+## License
 
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
-
-# Troubleshooting
-
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
-
-# Learn More
-
-To learn more about React Native, take a look at the following resources:
-
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+Private — internal POC.
